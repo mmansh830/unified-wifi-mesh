@@ -28,7 +28,12 @@ bool ec_1905_encrypt_layer_t::handle_peer_disc_req_frame(ec_frame_t *frame, uint
     EM_ASSERT_MSG_FALSE(m_connector_1905.empty(), false, "Connector 1905 is not set, cannot handle Peer Discovery Request frame");
     EM_ASSERT_NOT_NULL(src_mac, false, "Source MAC address is null in Peer Discovery Request frame");
     EM_ASSERT_NOT_NULL(frame, false, "Peer Discovery Request frame is null");
-    
+
+    if (len < EC_FRAME_BASE_SIZE) {
+        em_printfout("Invalid Peer Discovery Request frame length: %u", static_cast<unsigned int>(len));
+        return false;
+    }
+
     size_t attrs_len = len - EC_FRAME_BASE_SIZE;
 
     auto trans_id_attr = ec_util::get_attrib(frame->attributes, attrs_len, ec_attrib_id_trans_id);
@@ -198,6 +203,12 @@ bool ec_1905_encrypt_layer_t::handle_peer_disc_resp_frame(ec_frame_t *frame, uin
     EM_ASSERT_MSG_FALSE(m_connector_1905.empty(), false, "Connector 1905 is not set, cannot handle Peer Discovery Response frame");
     EM_ASSERT_NOT_NULL(src_mac, false, "Source MAC address is null in Peer Discovery Response frame");
     EM_ASSERT_NOT_NULL(frame, false, "Peer Discovery Response frame is null");
+
+    if (len < EC_FRAME_BASE_SIZE) {
+        em_printfout("Invalid Peer Discovery Response frame length: %u",
+                     static_cast<unsigned int>(len));
+        return false;
+    }
 
     std::string src_mac_str = util::mac_to_string(src_mac);
 
