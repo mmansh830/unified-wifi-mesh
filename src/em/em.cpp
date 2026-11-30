@@ -2675,6 +2675,10 @@ int em_t::handle_wifi6_cap_tlv(unsigned char *buff)
     short offset = 0;
     em_radio_wifi6_cap_data_t *em_wifi6_cap = NULL;
 
+    if (buff == NULL) {
+        em_printfout("handle_wifi6_cap_tlv: received NULL buffer");
+        return -1;
+    }
     memcpy(ruid, buff, sizeof(mac_address_t));
     offset += static_cast<short>(sizeof(mac_address_t));
 
@@ -2687,9 +2691,14 @@ int em_t::handle_wifi6_cap_tlv(unsigned char *buff)
     }
 
     em_wifi6_cap = &dm_radio_cap->get_radio_cap_info()->wifi6_cap;
-    
+
     em_wifi6_cap->num_role = *(buff + offset);
     offset += static_cast<short>(sizeof(em_wifi6_cap->num_role));
+    if (em_wifi6_cap->num_role > MAP_AP_ROLE_MAX) {
+        em_wifi6_cap->num_role = 0;
+        em_printfout("handle_wifi6_cap_tlv: invalid num_role=%u, max=%d", static_cast<unsigned int>(em_wifi6_cap->num_role), MAP_AP_ROLE_MAX);
+        return -1;
+    }
     em_printfout("Received wifi6 cap for radio: %s and num_role:%d", util::mac_to_string(ruid).c_str(), em_wifi6_cap->num_role);
 
     for (int i = 0; i < em_wifi6_cap->num_role; i++)
@@ -2719,7 +2728,7 @@ int em_t::handle_wifi6_cap_tlv(unsigned char *buff)
 
         em_wifi6_cap_role_tail_tlv_t *role_tail =
             reinterpret_cast<em_wifi6_cap_role_tail_tlv_t *>(buff + offset);
-           
+
         em_wifi6_cap->roles[i].role_tail.dl_ofdma                     = role_tail->dl_ofdma;
         em_wifi6_cap->roles[i].role_tail.ul_ofdma                     = role_tail->ul_ofdma;
         em_wifi6_cap->roles[i].role_tail.ul_mumimo                    = role_tail->ul_mumimo;
