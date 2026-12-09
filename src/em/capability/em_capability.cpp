@@ -1295,29 +1295,72 @@ int em_capability_t::handle_bsta_cap_report(unsigned char *pkt_buff, unsigned in
 
 int em_capability_t::handle_ap_radio_basic_cap(unsigned char *buff, unsigned int len)
 {
-	dm_radio_t * radio;
-	mac_address_t	ruid;
-	unsigned int i, j;
-	em_radio_info_t *radio_info;
-	bool radio_exists = false;
-	bool op_class_exists = false;
-	mac_addr_str_t mac_str;
-	em_ap_radio_basic_cap_t *radio_basic_cap = reinterpret_cast<em_ap_radio_basic_cap_t *> (buff);
-	em_op_class_t *basic_cap_op_class;
-	em_op_class_info_t	op_class_info;
-	dm_op_class_t *op_class_obj;
+    dm_radio_t * radio;
+    mac_address_t	ruid;
+    unsigned int i, j;
+    em_radio_info_t *radio_info;
+    bool radio_exists = false;
+    bool op_class_exists = false;
+    mac_addr_str_t mac_str;
+    em_ap_radio_basic_cap_t *radio_basic_cap;
+    em_op_class_t *basic_cap_op_class;
+    em_op_class_info_t	op_class_info;
+    dm_op_class_t *op_class_obj;
 
-	dm_easy_mesh_t *dm = get_data_model();
+    if (buff == NULL) {
+        em_printfout("AP Radio Basic Capability: null buffer");
+        return -1;
+    }
 
-	memcpy(ruid, radio_basic_cap->ruid, sizeof(mac_address_t));
-	dm_easy_mesh_t::macbytes_to_string(ruid, mac_str);
-	for (i = 0; i < dm->get_num_radios(); i++) {
-		radio = dm->get_radio(i);
-		if (memcmp(radio->m_radio_info.intf.mac, ruid, sizeof(mac_address_t)) == 0) {
-			radio_exists = true;
-			break;
-		}
-	}
+    if (len < offsetof(em_ap_radio_basic_cap_t, op_classes)) {
+        em_printfout("AP Radio Basic Capability: TLV too short: %u", len);
+        return -1;
+    }
+
+    radio_basic_cap = reinterpret_cast<em_ap_radio_basic_cap_t *> (buff);
+    unsigned int remaining =
+        len - static_cast<unsigned int>(offsetof(em_ap_radio_basic_cap_t, op_classes));
+    unsigned char *entry =
+        reinterpret_cast<unsigned char *>(radio_basic_cap->op_classes);
+
+    for (i = 0; i < radio_basic_cap->op_class_num; i++) {
+        if (remaining < sizeof(em_op_class_t)) {
+            em_printfout("AP Radio Basic Capability: truncated operating-class header");
+            return -1;
+        }
+
+        basic_cap_op_class = reinterpret_cast<em_op_class_t *>(entry);
+
+        if (basic_cap_op_class->num > EM_MAX_CHANNELS_IN_LIST) {
+            em_printfout("AP Radio Basic Capability: invalid channel count %u",
+                basic_cap_op_class->num);
+            return -1;
+        }
+
+        unsigned int entry_size =
+            static_cast<unsigned int>(sizeof(em_op_class_t)) +
+            static_cast<unsigned int>(basic_cap_op_class->num);
+
+        if (entry_size > remaining) {
+            em_printfout("AP Radio Basic Capability: truncated operating-class entry");
+            return -1;
+        }
+
+        entry += entry_size;
+        remaining -= entry_size;
+    }
+
+    dm_easy_mesh_t *dm = get_data_model();
+
+    memcpy(ruid, radio_basic_cap->ruid, sizeof(mac_address_t));
+    dm_easy_mesh_t::macbytes_to_string(ruid, mac_str);
+    for (i = 0; i < dm->get_num_radios(); i++) {
+        radio = dm->get_radio(i);
+        if (memcmp(radio->m_radio_info.intf.mac, ruid, sizeof(mac_address_t)) == 0) {
+            radio_exists = true;
+            break;
+        }
+    }
     if (radio_exists == false) {
         unsigned int radio_index = dm->get_num_radios();
         if (radio_index >= EM_MAX_BANDS) {
@@ -1330,57 +1373,57 @@ int em_capability_t::handle_ap_radio_basic_cap(unsigned char *buff, unsigned int
         dm->set_num_radios(radio_index + 1);
     }
 
-	radio_info = &radio->m_radio_info;
-	memcpy(radio_info->intf.mac, ruid, sizeof(mac_address_t));
-	radio_info->enabled = true;
-	radio_info->number_of_bss = radio_basic_cap->num_bss;
-	dm->set_db_cfg_param(db_cfg_type_radio_list_update, "");
+    radio_info = &radio->m_radio_info;
+    memcpy(radio_info->intf.mac, ruid, sizeof(mac_address_t));
+    radio_info->enabled = true;
+    radio_info->number_of_bss = radio_basic_cap->num_bss;
+    dm->set_db_cfg_param(db_cfg_type_radio_list_update, "");
 
-	basic_cap_op_class = radio_basic_cap->op_classes;
-	if (basic_cap_op_class != NULL) {
-		for (i = 0; i < radio_basic_cap->op_class_num; i++) {
-			memset(&op_class_info, 0, sizeof(em_op_class_info_t));
-			memcpy(op_class_info.id.ruid, ruid, sizeof(mac_address_t));
-			op_class_info.id.type = em_op_class_type_capability;
-			op_class_info.op_class = static_cast<unsigned int> (basic_cap_op_class->op_class);
-			op_class_info.id.op_class = op_class_info.op_class;
-			op_class_info.max_tx_power = static_cast<int8_t> (basic_cap_op_class->max_tx_eirp);
-			op_class_info.num_channels = static_cast<unsigned int> (basic_cap_op_class->num);
-			for (j = 0; j < op_class_info.num_channels; j++) {
-				op_class_info.channels[j] = static_cast<unsigned int> (basic_cap_op_class->channels.channel[j]);
-			}
-			basic_cap_op_class = reinterpret_cast<em_op_class_t *>(reinterpret_cast<unsigned char *> (basic_cap_op_class) + sizeof(em_op_class_t) + op_class_info.num_channels);
- 			op_class_obj = &dm->m_op_class[0];
-			op_class_obj = &dm->m_op_class[0];
-			// now check if the op_class already exists
-			for (j = 0; j < dm->get_num_op_class(); j++) {
-				op_class_obj = &dm->m_op_class[j];
-				if ((memcmp(op_class_obj->m_op_class_info.id.ruid, op_class_info.id.ruid, sizeof(mac_address_t)) == 0) &&
-					(op_class_obj->m_op_class_info.id.type == op_class_info.id.type) &&
-					(op_class_obj->m_op_class_info.id.op_class == op_class_info.id.op_class)) {
-					op_class_exists = true;
-					break;
-				}
-			}
+    basic_cap_op_class = radio_basic_cap->op_classes;
+    if (basic_cap_op_class != NULL) {
+        for (i = 0; i < radio_basic_cap->op_class_num; i++) {
+            memset(&op_class_info, 0, sizeof(em_op_class_info_t));
+            memcpy(op_class_info.id.ruid, ruid, sizeof(mac_address_t));
+            op_class_info.id.type = em_op_class_type_capability;
+            op_class_info.op_class = static_cast<unsigned int> (basic_cap_op_class->op_class);
+            op_class_info.id.op_class = op_class_info.op_class;
+            op_class_info.max_tx_power = static_cast<int8_t> (basic_cap_op_class->max_tx_eirp);
+            op_class_info.num_channels = static_cast<unsigned int> (basic_cap_op_class->num);
+            for (j = 0; j < op_class_info.num_channels; j++) {
+                op_class_info.channels[j] = static_cast<unsigned int> (basic_cap_op_class->channels.channel[j]);
+            }
+            basic_cap_op_class = reinterpret_cast<em_op_class_t *>(reinterpret_cast<unsigned char *> (basic_cap_op_class) + sizeof(em_op_class_t) + op_class_info.num_channels);
+             op_class_obj = &dm->m_op_class[0];
+            op_class_obj = &dm->m_op_class[0];
+            // now check if the op_class already exists
+            for (j = 0; j < dm->get_num_op_class(); j++) {
+                op_class_obj = &dm->m_op_class[j];
+                if ((memcmp(op_class_obj->m_op_class_info.id.ruid, op_class_info.id.ruid, sizeof(mac_address_t)) == 0) &&
+                    (op_class_obj->m_op_class_info.id.type == op_class_info.id.type) &&
+                    (op_class_obj->m_op_class_info.id.op_class == op_class_info.id.op_class)) {
+                    op_class_exists = true;
+                    break;
+                }
+            }
 
-			if (op_class_exists == true) {
-				op_class_exists = false;
-			} else {
-				if (dm->get_num_op_class() >= EM_MAX_OPCLASS) {
-					em_printfout("Max limit reached for op class entries in datamodel, cannot add more entries");
-					continue;
-				}
-				op_class_obj = &dm->m_op_class[dm->get_num_op_class()];
-				dm->set_num_op_class(dm->get_num_op_class() + 1);
-			}
-			memcpy(&op_class_obj->m_op_class_info, &op_class_info, sizeof(em_op_class_info_t));
-			dm->set_db_cfg_param(db_cfg_type_op_class_list_update, "");
-		}
-	} else {
-		em_printfout("basic_cap_op_class is NULL");
-	}
+            if (op_class_exists == true) {
+                op_class_exists = false;
+            } else {
+                if (dm->get_num_op_class() >= EM_MAX_OPCLASS) {
+                    em_printfout("Max limit reached for op class entries in datamodel, cannot add more entries");
+                    continue;
+                }
+                op_class_obj = &dm->m_op_class[dm->get_num_op_class()];
+                dm->set_num_op_class(dm->get_num_op_class() + 1);
+            }
+            memcpy(&op_class_obj->m_op_class_info, &op_class_info, sizeof(em_op_class_info_t));
+            dm->set_db_cfg_param(db_cfg_type_op_class_list_update, "");
+        }
+    } else {
+        em_printfout("basic_cap_op_class is NULL");
+    }
 
-	return 0;
+    return 0;
 }
 
 int em_capability_t::handle_channel_scan_cap_tlv(unsigned char *buff, unsigned int len)
